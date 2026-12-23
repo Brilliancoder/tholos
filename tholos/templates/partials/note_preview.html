@@ -1,0 +1,10 @@
+<div id="note-preview"{% if swap_oob %} hx-swap-oob="true"{% endif %}>
+  <div class="page-head">
+    <h1>{{ note.title }}</h1>
+    <span class="small muted">version {{ note.version }} · {{ note.updated_by }} ·
+      <span class="num">{{ note.updated_at|localtime }}</span></span>
+  </div>
+  <div class="card note-body">
+    {{ note.body|md|safe }}
+  </div>
+</div>

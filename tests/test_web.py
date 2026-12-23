@@ -439,6 +439,50 @@ def test_activity_shows_the_newest_200_events_first(client, side):
     assert "event number 249" in rows and "event number 49" not in rows
 
 
+def test_note_save_refreshes_preview_and_editor_version(client, side, monkeypatch):
+    seed(side)
+    monkeypatch.setenv("TZ", "UTC")
+    monkeypatch.setattr(w, "now", lambda: "2026-12-22T13:14:00Z")
+    page = client.get("/notes/Focus")
+    assert page.status_code == 200
+    response = post(client, "/notes/Focus", {"text": "**New body**", "expected_version": "1"})
+    assert response.status_code == 200
+    assert "Note saved." in response.headers["hx-trigger"]
+    assert ("div", {"id": "note-preview", "hx-swap-oob": "true"}) in TemplateHTML(
+        response.text
+    ).elements
+    assert ("div", {"id": "note-preview"}) in TemplateHTML(page.text).elements
+    assert "<strong>New body</strong>" in response.text
+    assert "Small models." not in response.text
+    assert "version 2 · you ·" in response.text
+    assert "22 Dec 13:14" in response.text
+    assert w.get_note(side, "Focus")["updated_at"] == "2026-12-22T13:14:00Z"
+    version = next(
+        attrs["value"] for tag, attrs in TemplateHTML(response.text).elements
+        if tag == "input" and attrs.get("name") == "expected_version"
+    )
+    assert version == "2"
+    second = post(client, "/notes/Focus", {"text": "Second body", "expected_version": version})
+    assert "Note saved." in second.headers["hx-trigger"]
+    assert w.get_note(side, "Focus")["version"] == 3
+    assert w.get_note(side, "Focus")["body"] == "Second body"
+
+
+def test_note_conflict_preserves_draft_without_swapping_preview(client, side):
+    seed(side)
+    w.write_note(side, "Focus", "Concurrent change", "agent", expected_version=1)
+    response = post(
+        client, "/notes/Focus", {"text": "My unsaved draft", "expected_version": "1"}
+    )
+    assert response.status_code == 200
+    assert "changed while you were editing" in response.text
+    assert "My unsaved draft</textarea>" in response.text
+    assert all(
+        attrs.get("id") != "note-preview" for _, attrs in TemplateHTML(response.text).elements
+    )
+    assert w.get_note(side, "Focus")["body"] == "Concurrent change"
+
+
 def test_forms_reject_oversized_input(client, side):
     seed(side)
     response = post(client, "/tasks", {"title": "t" * 201, "details": "d"})
